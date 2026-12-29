@@ -4,37 +4,40 @@ import subprocess
 import sys
 
 
-def run(cmd):
-    """Run a shell command and return output lines."""
+def connection_uuids(wired_only: bool) -> list[str]:
+    out = subprocess.run(
+        ["nmcli", "-t", "-f", "UUID,TYPE", "connection", "show"],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    pairs = [line.split(":", 1) for line in out.splitlines()]
+    return [uuid for uuid, kind in pairs if not wired_only or kind == "802-3-ethernet"]
+
+
+def disable_privacy(uuid: str) -> bool:
+    return subprocess.run(
+        ["sudo", "nmcli", "connection", "modify", "uuid", uuid, "ipv6.ip6-privacy", "0"],
+        check=False,
+    ).returncode == 0
+
+
+def disable_privacy_for(wired_only: bool) -> int:
+    """
+    wired_only: Change only the wired (802-3-ethernet) profiles, not all of them.
+    """
     try:
-        out = subprocess.check_output(cmd, shell=True, text=True)
-        return out.strip().splitlines()
-    except subprocess.CalledProcessError as e:
-        print(f"Error running command: {cmd}")
-        print(e.output)
-        sys.exit(1)
-
-
-def disable_privacy_for_all():
-    """Disable IPv6 privacy extensions for all NetworkManager connections."""
-    connections = run("nmcli -t -f NAME connection show")
-    print("Disabling IPv6 privacy for ALL connections:")
-
-    for name in connections:
-        print(f" → {name}")
-        subprocess.call(f"sudo nmcli connection modify '{name}' ipv6.ip6-privacy 0", shell=True)
-
-
-def disable_privacy_for_wired():
-    """Disable IPv6 privacy extensions only for wired (802-3-ethernet) connections."""
-    lines = run("nmcli -t -f NAME,TYPE connection show")
-    print("Disabling IPv6 privacy for wired (802-3-ethernet) connections:")
-
-    for line in lines:
-        name, ctype = line.split(":", 1)
-        if ctype == "802-3-ethernet":
-            print(f" → {name}")
-            subprocess.call(f"sudo nmcli connection modify '{name}' ipv6.ip6-privacy 0", shell=True)
+        uuids = connection_uuids(wired_only)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Error listing the connections: {error}")
+        return 1
+    print(f"Disabling IPv6 privacy for {'wired (802-3-ethernet)' if wired_only else 'ALL'} connections:")
+    failed = 0
+    for uuid in uuids:
+        print(f" → {uuid}", flush=True)
+        if not disable_privacy(uuid):
+            failed += 1
+    if failed:
+        print(f"{failed} of {len(uuids)} connections could not be changed.")
+    return 1 if failed else 0
 
 
 def main():
@@ -70,10 +73,8 @@ def main():
 
     args = parser.parse_args()
 
-    if args.wired_only:
-        disable_privacy_for_wired()
-    elif args.all:
-        disable_privacy_for_all()
+    if args.wired_only or args.all:
+        sys.exit(disable_privacy_for(args.wired_only))
     else:
         print("No mode selected. Use --wired-only or --all.")
         sys.exit(1)
