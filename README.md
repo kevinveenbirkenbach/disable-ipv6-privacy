@@ -103,6 +103,9 @@ Typical symptoms that this tool fixes:
 * `curl -6` failing while IPv4 works
 * broken external IPv6 connectivity (Google / Cloudflare etc.)
 
+The tool names each profile by its UUID, `nmcli connection show` lists the names.
+It ends with exit code 1 when a profile could not be changed.
+
 ---
 
 ## **Installation**
