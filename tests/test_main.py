@@ -15,10 +15,12 @@ PROFILES = [
 class Recorder:
     """
     refused: UUIDs of the profiles that cannot be changed.
+    missing: Programs that are not installed.
     """
 
-    def __init__(self, refused=()):
+    def __init__(self, refused=(), missing=()):
         self.refused = refused
+        self.missing = missing
         self.calls = []
 
     def answer(self, command):
@@ -30,7 +32,11 @@ class Recorder:
 
     def run(self, command, **options):
         self.calls.append((command, options))
+        if command[0] in self.missing:
+            raise FileNotFoundError(command[0])
         text, code = self.answer(command)
+        if code and options.get("check"):
+            raise subprocess.CalledProcessError(code, command)
         return subprocess.CompletedProcess(command, code, stdout=text, stderr="")
 
     def check_output(self, command, **options):
@@ -41,8 +47,8 @@ class Recorder:
 
 
 class DisablePrivacyTest(unittest.TestCase):
-    def start(self, *arguments, refused=()):
-        recorder = Recorder(refused)
+    def start(self, *arguments, refused=(), missing=()):
+        recorder = Recorder(refused, missing)
         with (
             mock.patch.object(subprocess, "run", recorder.run),
             mock.patch.object(subprocess, "check_output", recorder.check_output),
@@ -86,6 +92,11 @@ class DisablePrivacyTest(unittest.TestCase):
         code, changes, _ = self.start("--all", refused=(PROFILES[0]["UUID"],))
         self.assertEqual(code, 1)
         self.assertEqual(len(changes), 3)
+
+    def test_a_missing_sudo_ends_with_1_after_the_first_try(self):
+        code, changes, _ = self.start("--all", missing=("sudo",))
+        self.assertEqual(code, 1)
+        self.assertEqual(len(changes), 1)
 
 
 if __name__ == "__main__":

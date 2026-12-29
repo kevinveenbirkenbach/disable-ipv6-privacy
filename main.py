@@ -33,7 +33,12 @@ def disable_privacy_for(wired_only: bool) -> int:
     failed = 0
     for uuid in uuids:
         print(f" → {uuid}", flush=True)
-        if not disable_privacy(uuid):
+        try:
+            changed = disable_privacy(uuid)
+        except OSError as error:
+            print(f"Error changing the connections: {error}")
+            return 1
+        if not changed:
             failed += 1
     if failed:
         print(f"{failed} of {len(uuids)} connections could not be changed.")
